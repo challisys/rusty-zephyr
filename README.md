@@ -1,122 +1,139 @@
 # Rusty Zephyr
 
-Rusty Zephyr is Mike Challis's classical chess engine. It plays standard chess on the CPU and runs as a native UCI engine or as a WebAssembly worker in a browser. On Lichess it plays under the name **mikec666**. [Play Rusty Zephyr on Lichess](https://lichess.org/@/mikec666)
+Rusty Zephyr is a CPU chess engine written in Rust by Mike Challis. It runs in a chess GUI through UCI and in a browser through WebAssembly. Both use the same opening book, evaluator and search. [Play the Lichess bot, **mikec666**](https://lichess.org/@/mikec666)
 
-With White, Zephyr's opening book gives `1.e4` twice the weight of `1.d4`. A few moves later it may trade queens, grab a pawn or spend its time calculating a forcing attack. Those decisions come from a search of legal continuations. The features that steer it are visible in the source, down to the bonus for a passed pawn one step from promotion. You can also see the decisions it made under a real clock in the games included here. [Match report and downloadable games](results/report.md)
+Give Zephyr a white queen on d1, a black rook on d5 and a black pawn on e6. The rook is worth about five pawns and sits on the queen’s file. Should she take it? Even with the search set to **one ply**, Zephyr sees what happens after `Qxd5 exd5`. In the example below it plays **Qg4+** instead. That small decision shows how three parts of the engine work together. Move ordering gets the capture examined early, quiescence follows the recapture, and the main search still gives the queen check its turn. [Try the position](#try-the-position)
 
-## Two games to replay
+[Chess features](#chess-features) · [Search algorithms](#search-algorithms) · [Rust optimisations](#rust-optimisations) · [Measured improvements](#measured-improvements) · [Build and use](#build-and-use)
 
-**Trading queens to reach an active ending.** In game one of the Rust versus TypeScript match, Zephyr had White. After `1.e4 e5 2.Nf3 d6 3.d4 Nf6` it started calculating on move four. On move eight it played `8.Qe3+ Qe7 9.Qxe7+ Bxe7`. Look at the next two White moves, `10.Bf4` and `11.Bxc7`. With the queens off, the bishop could collect a pawn. Later the white rook reached the seventh rank, and the game ended with `52.Rd7#`. The PGN records Zephyr's score and completed depth alongside the moves, so you can follow when its modest advantage became a forecast of mate. [Replay game one in the match PGN](results/port/games.pgn)
+## Chess features
 
-**Taking a pawn while the opposing rook swings across.** In a rated 3+2 game against Cowabunga-Bot, Zephyr played Black in a Semi-Slav. After `14...Bxc3+ 15.bxc3 Qa5 16.O-O Qxc3`, its queen had captured the pawn on c3. White answered with `17.Rd3` and later `19.Rg3`, bringing the rook from the queenside to the king's doorstep. To see the price of that raid, follow the same rook to g4 and g6. White's queen came in behind it and delivered mate on move 38. [Replay Cowabunga-Bot–mikec666 on Lichess](https://lichess.org/MUBaPM1W)
+### An opening book with room for variety
 
-## Opening repertoire
+Zephyr knows **2,720 opening positions**. From the starting board, `1.e4` has weight 100 and `1.d4` has weight 50. With a randomly chosen seed that gives the king pawn roughly two games out of three. The same principle applies to Black’s replies. A book entry belongs to a position, so different move orders can reach the same continuations.
 
-The standard book contains **2,720 positions** derived from Crafty's opening PGNs. It can supply moves for either side through Black's fifth move. Every entry stores one or more continuations with weights. From the starting position the weights are 100 for the king pawn and 50 for the queen pawn. Once a game leaves a recorded position, Zephyr calculates its move. A later transposition can take it back into the book while the move limit still permits.
+The book runs through Black’s fifth move. A missing entry sends the position straight to search, even on move two. Each selected book move must pass a legality check. For reproducible analysis, set `MATCH_BOOK_SEED` to a 32-bit unsigned integer before starting the native engine. A fixed-depth search bypasses the book entirely. [Opening-book implementation](src/book.rs)
 
-Zephyr makes its selection from the position and a game seed. That gives repeated matches opening variety and lets a tester give two engines the same draw from the book when their colors are reversed. Set the environment variable `MATCH_BOOK_SEED` to an unsigned 32-bit integer to reproduce the native engine's choice. Each book move is checked for legality before play. Fixed-depth, node-limited and restricted-move searches bypass the book, so you can ask what Zephyr calculates even on its first move. [Opening selection](src/book.rs)
+### An evaluation that changes as pieces come off
 
-## What Zephyr values on the board
+Zephyr scores each piece on its square twice, once for a middlegame and once for an endgame. Those tables contain material value as well as the value of placement. The remaining knights, bishops, rooks and queens determine the blend. Trading queens can therefore change the value of a king’s square before either king has moved. Black uses the same tables with the ranks flipped. [Piece-square tables](src/tables.rs)
 
-| Feature | Effect on a move decision |
+Passed pawns get a separate term. Zephyr checks for enemy pawns ahead on the same file and both neighbouring files. A clear path past those pawns earns an increasing bonus as promotion approaches. The figures below are centipawns **in addition to** the pawn’s piece-square score.
+
+| Passed pawn on its… | Middlegame bonus | Endgame bonus |
+| --- | ---: | ---: |
+| Fifth rank | 15 | 28 |
+| Sixth rank | 25 | 50 |
+| Seventh rank | 40 | 85 |
+
+Piece activity also depends on what a piece can reach. An open square, an enemy piece and a friendly piece each use a different attack or defence weight. A bishop can become more valuable without moving. Push the pawn blocking its diagonal and the evaluator sees the squares and pieces beyond it. [Evaluation and attack maps](src/position.rs)
+
+### Rules that affect the search
+
+Zephyr handles castling, en passant and promotion to a queen, rook, bishop or knight. It distinguishes mate from stalemate, recognises insufficient material such as bare kings or a lone minor piece against a king, and tracks threefold repetition and the fifty-move rule. A mating move takes precedence over a draw claim on the same turn.
+
+One subtle case is a pinned pawn. An en passant target can appear in the FEN even when taking that pawn would expose the king. In that case the en passant marker does not change the legal moves, so Zephyr gives the position the same repetition key as the board without the marker. When analysing a game, supply its move history so the engine can count earlier occurrences. [Rules regression tests](tests/parity.rs)
+
+## Search algorithms
+
+### Iterative deepening and alpha-beta
+
+Zephyr starts one half-move deep, finishes that search, then tries another ply. The best move from the last completed iteration goes first at the next depth. This gives the engine an answer it can play at any point and a promising move against which to test the alternatives.
+
+Inside the tree it uses **negamax with alpha-beta pruning**. Suppose one candidate already secures a pawn. While examining another candidate, Zephyr finds an opponent reply that wins the pawn back. If that reply is enough to put the second candidate below the first, the engine can stop searching the rest of that branch. A good first move makes many later comparisons cheaper. [Root search](src/driver.rs) · [Recursive search](src/search.rs)
+
+### Move ordering
+
+| Priority | What Zephyr tries | Why it helps |
+| --- | --- | --- |
+| 1 | The move stored for this position | A previous visit may already have found the strongest reply. |
+| 2 | Captures, ranked by victim value and attacker cost | A pawn taking a queen usually deserves an early look. |
+| 3 | Non-capturing promotions | A quiet push to the last rank can change the material balance immediately. |
+| 4 | Two *killer moves* per ply | A quiet reply that refuted one candidate may refute a sibling candidate. |
+| 5 | Other quiet moves, ranked by history | A move that repeatedly causes a cutoff earns credit. A cutoff at depth six adds 36, one at depth two adds four. |
+
+### Selective depth and tactical search
+
+**Late-move reductions.** From the fourth move in the ordered list, an eligible quiet move can receive a one-ply reduction. At depth four or more, the eighth and later candidates can lose two plies on their first examination. The reduced search tests whether this move can beat the current best score. If it can, Zephyr searches it again at full depth. Captures, promotions, castling, checks and moves played to escape check retain their depth.
+
+**Null-move pruning.** If the static evaluation already reaches the cutoff score, Zephyr can give the opponent a hypothetical free turn and run a shallower search. A position strong enough to survive that test often needs little more work. The engine guards against misleading results. The moving side must have a piece other than a king or pawn, its king must be out of check, and the search must have room before the fifty-move boundary. It also avoids the test near mate scores.
+
+**Quiescence search.** At the nominal depth limit, Zephyr follows captures and promotions until evaluating the material makes sense. In check, it considers every legal evasion, including blocks and king moves. This is how it sees the pawn recapture in the opening example at depth one. Scores for forced mates include distance, favouring a quicker mate when winning and the longest resistance when losing. [Move ordering, reductions and quiescence](src/search.rs)
+
+## Rust optimisations
+
+| Part of the engine | Implementation | What it saves |
+| --- | --- | --- |
+| Board and move generation | cozy-chess represents sets of squares as 64-bit bitboards. Zephyr clones the compact board for a child and applies a move from the legal generator. | The parent board stays available for the next candidate without an undo step. |
+| Passed-pawn detection | Compile-time masks cover the three relevant files ahead of every pawn square for both colours. | One bitwise intersection answers whether an enemy pawn obstructs passed-pawn status. |
+| Move buffers | Each worker reuses one move vector per ply, clearing it before generating the next list. | Sibling nodes reuse the allocation in a heavily repeated part of the search. |
+| Transposition table | Each hash bucket holds two entries with depth, best move, score and bound type. A collision in a full bucket favours retaining the deeper entry. | A sufficient-depth hit can return an exact score or cause a cutoff. Even a shallower hit can suggest a move to try first. |
+| Quiescence evaluation | Mobility and attack pressure are computed on entry to quiescence and carried through that exchange sequence. Material, piece placement and passed pawns are evaluated on the new board. | Fewer attack maps are rebuilt. The trade-off is that a newly opened line keeps the old mobility contribution for that sequence. |
+| Deadline checks | Each worker checks its stop flag and node budget on entry to a node, and polls the clock every 64 nodes. | Time limits stay responsive while most nodes avoid a clock read. |
+
+Reusing a cached score needs particular care in chess. Two identical boards can have different prospects if one side is about to claim a repetition. Zephyr checks the half-move clock and reversible move history before reusing a stored bound. It also adjusts cached mate scores for the distance from the current root. [Position keys](src/position.rs) · [Hash table and search buffers](src/search.rs)
+
+### Parallel search and time management
+
+The native engine defaults to **two CPU workers and a 16 MB hash budget**. The lead worker searches the previous best root move first. The workers then claim remaining candidates from an atomic counter and share the strongest root score found so far. Each worker owns its move buffers, history and hash table. Only a fully completed iteration supplies a new best move. The browser build runs the same search with one worker and an 8 MB hash setting, off the page’s main thread. [Native root splitting](src/driver.rs) · [WebAssembly entry point](src/wasm.rs)
+
+With a clock, Zephyr budgets from time remaining, expected moves to the next time control and 75% of the increment. With 60 seconds, a two-second increment and the default 25 moves to go, the target is **3.9 seconds**. After finishing a depth, Zephyr can stop once it has spent 65% of that target. A hard deadline limits an expensive next iteration, and a small reserve leaves time to return the move. Under a fixed node budget the native engine uses one worker. [Clock allocation](src/main.rs)
+
+## Measured improvements
+
+The clearest improvement over the original TypeScript engine is how quickly the Rust port reaches the same depth. In a warmed benchmark of **14 depth-four searches**, both engines used two workers. Total wall time fell from **5.034 seconds to 0.300 seconds**. That is **16.8× faster on this workload**, including the UCI round trips and game-state resets. The comparison measures the whole port. Board representation, compiler, memory layout and worker implementation all changed. [Benchmark figures](results/report.md#fixed-depth-speed)
+
+A separate single-worker check asked whether that extra speed had changed the answers. Across **28 positions at depth four**, the ports agreed on the best move and the score in all 28. The saved results include the positions and node counts, so individual differences in search work can be inspected. [Position-by-position results](results/score-parity.json)
+
+### Optional tuning experiments
+
+The native UCI option `Trial` lets you change one decision at a time. The default is `baseline`. The four alternatives are available for anyone who wants to explore their effect on a particular position. All four remained optional after testing. [Experiment results](results/report.md#feature-decisions)
+
+| Setting | What changes |
 | --- | --- |
-| Material and piece placement | Each piece has a score for each square in the middlegame and another in the endgame. Moving a piece can change the evaluation even when nothing is captured. Black uses the same tables with the ranks reversed. |
-| Game phase | The remaining knights, bishops, rooks and queens determine how the two sets of scores are blended. A queen trade changes the weight given to endgame placement immediately. There is no fixed move number at which the ending begins. |
-| Passed pawns | For every pawn Zephyr checks the squares ahead on its own file and the two neighboring files for enemy pawns. A passer earns more as it advances. On its sixth rank the extra bonus is 25 in the middlegame and 50 in the endgame. On its seventh it is 40 and 85, respectively, before blending. |
-| Mobility and pressure | The engine distinguishes reaching an empty square, attacking an enemy piece and defending a friendly one. The weight depends on both pieces. Opening a diagonal can therefore change a bishop's contribution even when the bishop stays put. |
-| King placement and safety | The baseline considers the king's square, the pieces and squares under attack, and the checks and evasions in its search. Castling changes all three. A separate experiment gives extra weight to several pieces attacking the king's neighborhood. |
-| Promotion and mate | Zephyr generates queen, rook, bishop and knight promotions. It searches promotions at tactical leaves, including quiet pawn pushes to the last rank. Mate scores include distance, so the engine prefers a quicker forced win and can distinguish lines that delay a forced loss. |
+| `exchange` | Plays out legal recaptures on a capture square, accounting for pins and promotions. Apparently losing captures move down the search order, so a sacrifice can still be investigated. |
+| `king-attack` | Rewards several pieces attacking squares around the enemy king. With two attackers the bonus is 16, with three it rises to 48. |
+| `king-distance` | In pure pawn endings, compares each king’s distance to the square in front of a passer. An advanced pawn gains more from having its own king nearer that square. |
+| `book` | Adds 1,200 positions and extends the opening repertoire through Black’s eighth move. |
 
-The tactical evaluation makes one deliberate compromise. When the regular search reaches its depth limit, Zephyr measures mobility and pressure once. It carries that value through the ensuing exchange sequence while updating material, placement and passed pawns on each new board. This saves repeated attack calculations and means that a newly opened line can receive a fuller assessment at the next completed depth. [Position evaluation](src/position.rs) · [Tables and attack weights](src/tables.rs)
+## Build and use
 
-## How it chooses a move
-
-1. **Find a move at a shallow depth.** Zephyr searches one half-move, then two, then three, continuing while the limits permit. It tries the previous iteration's winner first. A completed iteration provides a move it can play if the clock cuts off the next one.
-2. **Test the opponent's best reply.** Alpha-beta search evaluates a move against the replies available to the other side. Once a reply shows that a candidate cannot improve on an alternative already found, Zephyr can stop examining that branch. Trying promising moves early buys time for other candidates.
-3. **Order moves using earlier work.** A move saved for the position gets first priority. Captures are ordered by the value of the victim and the cost of the attacker. Promotions also receive priority. For quiet moves, Zephyr remembers two moves per search ply that previously caused a cutoff, called *killer moves*. A history score gives credit to quiet moves that repeatedly did so, with more weight for deeper cutoffs.
-4. **Spend less time on late quiet moves.** A quiet move well down the list can get a shallower first look. If it challenges the best score, the engine searches it again at the regular depth. Checks, evasions, castles, captures and promotions are protected from this reduction. In selected positions Zephyr also tries a hypothetical pass, called a *null move*, to see whether its advantage survives giving the opponent the turn. It disables that shortcut in check, in king-and-pawn-only material for the moving side, and near the fifty-move boundary.
-5. **Finish the tactical sequence.** At the nominal horizon, a queen taking a rook may look excellent one ply before the queen is recaptured. Quiescence search follows captures and promotions beyond that horizon. If the side to move is in check it examines every legal evasion, including a quiet block or a king move.
-6. **Reuse analysis when moves transpose.** Different move orders can reach the same board. A hash table stores depth, best move and an exact score or bound. Before reusing a score, Zephyr also checks its reversible-history context. A visually identical board can have a different value if a draw by repetition or the fifty-move rule is close. [Search implementation](src/search.rs)
-
-## Clocks and native workers
-
-By default two CPU workers search the moves available in the current position. The lead worker examines the previous best move first. Both workers then draw remaining moves from a common queue and share the best root score. Each keeps its own hash table and move-ordering history. An interrupted iteration leaves the last completed result in place. If no iteration finishes, Zephyr already has a legal fallback move. [Search driver](src/driver.rs)
-
-With a game clock, Zephyr budgets from the time remaining, the increment and the number of moves to the next time control. In the absence of a moves-to-go count it uses 25. For example, with 60 seconds and a two-second increment, its initial target is 3.9 seconds. After a completed depth it can stop once 65% of that target has elapsed. A hard deadline caps longer searches, and a reserve helps leave enough time to send the move. Fixed move time, fixed depth and fixed node count are available for analysis. Node-limited searches use one worker to keep a single node budget. [UCI and clock handling](src/main.rs)
-
-## Rules and draws
-
-Zephyr uses cozy-chess bitboards and legal move generation for ordinary moves, pins, checks, castling, en passant and all promotion choices. Its search recognizes mate and stalemate. It scores threefold repetition and 100 half-moves without a pawn move or capture as draws. Checkmate takes precedence when the final move also reaches that half-move boundary.
-
-For insufficient material it recognizes bare kings, a lone bishop or knight against a bare king, and bishop-only material with every bishop on the same square color. For repetition it counts an en passant right only when a legal en passant capture exists. A pawn pinned to its king can make that distinction matter. Supply the moves leading to a position when analyzing repetitions. A standalone FEN contains the half-move clock but cannot describe earlier occurrences of the same board. [Rules and regression positions](tests/parity.rs)
-
-## Build and play locally
-
-From the repository root, with stable Rust and Cargo installed, run:
+With stable Rust and Cargo installed, run the following from the repository root.
 
 ```sh
 cargo build --release --locked
 cargo run --release --locked --bin rusty-zephyr
 ```
 
-In a chess GUI, add the resulting executable as a **UCI** engine. Its path is `target/release/rusty-zephyr` on Linux or macOS and `target/release/rusty-zephyr.exe` on Windows. To try a position by hand, enter the following lines into the running engine. White has a mate in one.
+To play in a chess GUI, register `target/release/rusty-zephyr` as a UCI engine. On Windows the filename ends in `.exe`. The engine accepts starting positions or FENs with a move list, clock and increment controls, fixed time, depth and node limits, mate searches, restricted root moves, infinite analysis and pondering. During search it reports the score, depth, nodes, elapsed time and principal variation. Set `Threads` from 1–8 and `Hash` from 1–256 MB. [UCI implementation](src/main.rs)
+
+### Try the position
+
+The position from the introduction has just five pieces. Enter these commands in the running engine. The first search asks Zephyr to price the capture. The second lets it choose freely.
 
 ```text
 uci
+setoption name Threads value 1
 isready
-ucinewgame
-position fen 7k/8/5KQ1/8/8/8/8/8 w - - 0 1
-go depth 2
+position fen 6k1/8/4p3/3r4/8/8/8/3Q2K1 w - - 0 1
+go depth 1 searchmoves d1d5
 ```
 
-The winning reply is `bestmove g6g7`, or **Qg7#**. For a game in progress, send a line such as `position startpos moves e2e4 e7e5 g1f3`, then `go wtime 60000 btime 60000 winc 2000 binc 2000`. The clocks are in milliseconds. During search, `info` lines report depth, score in centipawns or moves to mate, node count, elapsed time, nodes per second and the principal variation. The principal variation is the sequence of replies the search currently expects.
+Wait for `bestmove d1d5`, then enter `go depth 1`. In the baseline build the forced capture scores **−62 centipawns** for White. With the restriction lifted the engine chooses **d1g4 (Qg4+)**, scoring **+431**. Both searches use the same depth and the same board. The difference is whether White has to take the rook.
 
-| UCI control | Use |
-| --- | --- |
-| `Threads` | 1–8 native workers, default 2. Set with `setoption name Threads value 1` for a single-worker comparison. |
-| `Hash` | Requested table budget in MB, 1–256, default 16. It is divided among workers, with a minimum allocation of 1 MB per worker. |
-| `Trial` | Selects one of the five configurations in the next section. The default is `baseline`. |
-| `go depth`, `go nodes`, `go movetime` | Analyze a fixed number of plies, a node budget or a time allowance. |
-| `go mate`, `go searchmoves` | Limit the mate horizon or restrict the root candidates, for example `go depth 5 searchmoves e2e4 d2d4` from the starting position. |
-| `go infinite`, `stop`, `go ponder`, `ponderhit` | Control open-ended analysis and pondering. On a ponder hit, Zephyr starts a timed search using the saved clock settings. |
+### Use the browser engine
 
-## Optional playing experiments
-
-Each trial changes one part of the baseline, which makes it possible to play both sides from the same opening and study the difference. Select one before a search, for example with `setoption name Trial value exchange`.
-
-| Trial | What changes |
-| --- | --- |
-| `baseline` | Original weighted repertoire, tapered evaluation and capture ordering described above. |
-| `exchange` | Examines legal recaptures on the target square and moves apparently losing captures down the move list. The exchange test accounts for pins, king safety and promotion replies. The search can still consider a sacrifice. |
-| `king-attack` | Counts non-king pieces attacking a square next to the enemy king. Two or more attackers earn a bonus that grows with their number. |
-| `king-distance` | In pure pawn endings, compares both kings' distances to the square directly ahead of a passed pawn. The bonus grows as the pawn advances, rewarding a king positioned to support its runner. |
-| `book` | Adds 1,200 recorded positions and extends book eligibility through Black's eighth move. A base-book entry still takes precedence where present. |
-
-## What the matches measured
-
-The Rust port scored **48 wins, 2 draws and 0 losses** against the TypeScript Zephyr it was ported from. Each engine used two workers, 16 MB of hash, and **3 seconds plus 0.03 seconds per move**. The 50 games used 25 opening seeds, each played with colors reversed. Mean completed search depth outside depth-zero moves was 8.30 plies for Rust and 5.26 for TypeScript. On a separate set of 28 positions, the single-worker engines agreed on every best move and score at depth four. [Games and clock settings](results/port/match.json) · [Position-by-position comparison](results/score-parity.json)
-
-Each optional playing feature faced the baseline for 200 games at the same clock. The extended book scored highest of the four at 104.5/200. None met the experiment's threshold for a strength improvement after correction for the four comparisons. Separate worker-count matches scored 44/100 for one worker against two and 88.5/200 for four workers against two. These are results against named opponents at a particular time control. The Lichess profile carries the bot's current ratings by time control. [Full match tables, methods and PGNs](results/report.md) · [Lichess profile](https://lichess.org/@/mikec666)
-
-## Browser integration
-
-Serve the two engine files in `web/` together over HTTP, with `application/wasm` as the MIME type for the module. The module worker runs the CPU search off the page's main thread. It shares the native engine's Rust code and uses a single worker with an 8 MB hash setting.
+Serve the files in `web/` together over HTTP, with `application/wasm` for the binary. The module worker accepts a UCI position and returns a move in coordinate notation. Send the full move list to preserve repetition history and set `newGame` on the first request of each game. [Browser worker](web/worker.mjs)
 
 ```js
 const engine = new Worker("./web/worker.mjs", { type: "module" });
-engine.onmessage = ({ data }) => console.log(data.id, data.move, data.error);
+engine.onmessage = ({ data }) => console.log(data.move, data.error);
 engine.postMessage({
-  id: 1,
-  newGame: true,
-  position: "startpos moves e2e4 e7e5",
-  milliseconds: 800,
-  seed: 42
+  id: 1, newGame: true, position: "startpos moves e2e4", milliseconds: 800
 });
 ```
 
-Send the complete move history on subsequent requests and use `newGame: true` on the first request for each game. The worker retains its opening seed between requests. A successful reply contains the request ID and a UCI move, or `null` for a terminal position. Supplying a positive `depth` disables book selection for that request. [Worker implementation](web/worker.mjs)
-
-## Verification and credits
+### Verify a build
 
 ```sh
 cargo test --release --locked
@@ -125,6 +142,6 @@ node --test tests/uci.test.mjs
 node tests/wasm-smoke.mjs
 ```
 
-The Rust tests compare legal moves, evaluation, mobility, seeded openings and selected depth-two scores with saved observations from the TypeScript engine. Six reference positions also check the number of legal move sequences to depth four, including **197,281** from the initial board. The UCI tests exercise the executable through its text protocol. The WebAssembly smoke test checks the shipped module and worker messaging, including the mate-in-one example above. On Windows, `./build.ps1` builds and tests both targets with Node.js and the Rust target installed by `rustup target add wasm32-unknown-unknown`. [Release build fingerprints](results/build.json)
+The Rust suite checks evaluation, book choices, repetition and legal moves, including six reference move-generation counts to depth four. The UCI tests drive the native executable, and the browser smoke test exercises the compiled module and its message handler. Release builds use link-time optimisation and one code-generation unit. The Windows build script also supports CPU-specific instructions and an optional compiler profile. [Release fingerprints](results/build.json) · [Build script](build.ps1)
 
-Mike Challis authored Zephyr. Board representation and legal move generation use cozy-chess by analog-hors. Piece-square tables and attack weights are adapted from Thomas Jahn's MinimalChess 0.6. The embedded opening frequencies derive from Crafty's opening PGNs. [Third-party notices](web/NOTICE.txt)
+Mike Challis authored Zephyr. The engine uses cozy-chess by analog-hors, piece-square tables and attack weights adapted from Thomas Jahn’s MinimalChess 0.6, and opening frequencies derived from Crafty’s opening PGNs. [Third-party notices](web/NOTICE.txt)
