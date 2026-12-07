@@ -1,6 +1,6 @@
 # Rusty Zephyr
 
-Rusty Zephyr is a CPU chess engine written in Rust by Mike Challis. It runs in a chess GUI through UCI and in a browser through WebAssembly. Both use the same opening book, evaluator and search. [Play the Lichess bot, **mikec666**](https://lichess.org/@/mikec666)
+Rusty Zephyr is a CPU chess engine written in Rust by Mike Challis. It runs in a chess GUI through UCI and in a browser through WebAssembly. Both use the same opening book, evaluator and search. [Play in your browser](https://play-chess.mike-challis67.workers.dev/) · [Challenge the Lichess bot, **mikec666**](https://lichess.org/@/mikec666)
 
 Give Zephyr a white queen on d1, a black rook on d5 and a black pawn on e6. The rook is worth about five pawns and sits on the queen’s file. Should she take it? Even with the search set to **one ply**, Zephyr sees what happens after `Qxd5 exd5`. In the example below it plays **Qg4+** instead. That small decision shows how three parts of the engine work together. Move ordering gets the capture examined early, quiescence follows the recapture, and the main search still gives the queen check its turn. [Try the position](#try-the-position)
 
