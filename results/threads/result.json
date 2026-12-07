@@ -1,0 +1,20 @@
+{
+  "test": "threads",
+  "wins": 66,
+  "draws": 45,
+  "losses": 89,
+  "points": 88.5,
+  "games": 200,
+  "pair_wins": 26,
+  "pair_draws": 35,
+  "pair_losses": 39,
+  "paired_p": 0.07682854828002215,
+  "mean_completed_depth": {
+    "Rust-threads": 8.692243824811458,
+    "Rust-original": 8.714700393945677
+  },
+  "time_losses": {
+    "Rust-original": 1,
+    "Rust-threads": 3
+  }
+}

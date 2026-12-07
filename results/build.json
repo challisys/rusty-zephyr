@@ -1,0 +1,59 @@
+{
+  "reference": "b64991c9b4e05e5b62921ff1583fa28a0d32c9998a3cc4f41d75ae29e42d9943",
+  "rustc": "rustc 1.98.1 (48a229cea 2026-09-01)",
+  "native_flags": "release, LTO, codegen-units=1, target-cpu=native",
+  "native_sha256": "9334ae7ffd6860bee6d562dadce076c4665438f1beee7017a9831bf63a87951a",
+  "wasm_sha256": "d115134f622cd750b2fe998b589f1fdb927056ec9535cfa15f683b45fb541061",
+  "cargo_lock": "e405b4227216a25d8278c613e2b00c8d2c086151c4b6fbfaa77ae0899e4bace1",
+  "sources": [
+    {
+      "file": "src/book.rs",
+      "sha256": "a75728c185e66d3b1b950735f8a47a8ba3e6fb67cfbd7b0436cb3a31068cc58e"
+    },
+    {
+      "file": "src/book.txt",
+      "sha256": "6ce3f2c2ce4b341de1e53861e23c679f5e283e616c65831b62f9ace52619f649"
+    },
+    {
+      "file": "src/driver.rs",
+      "sha256": "c4373736b7c2ed1d41bc1c4cf619b0da431d71a7ce79570b73bca72480f07d82"
+    },
+    {
+      "file": "src/extra-book.txt",
+      "sha256": "20edb1a3e9ebebe4c7e5e32f7e0e3bdac24f8a22bb5d44493b73bdf9c85e2237"
+    },
+    {
+      "file": "src/lib.rs",
+      "sha256": "f75321c0f37f49760a097a7b838ca6d575c27cc65649bdd1492afada04e203a3"
+    },
+    {
+      "file": "src/main.rs",
+      "sha256": "e6eccc4b7d5ad8302f9703fc94ffb76f93d2dbc6c14b563bfde8bddc4ee9170b"
+    },
+    {
+      "file": "src/position.rs",
+      "sha256": "e954f8d119f562aba8cbff04a32e8ffb88e1482823127b8b0bb27c2850d7f595"
+    },
+    {
+      "file": "src/search.rs",
+      "sha256": "212db73345950c446636bab66a7f5832fb58762401e6d7ec2dc57dfc90b244d6"
+    },
+    {
+      "file": "src/tables.rs",
+      "sha256": "cf711e878f2b7ebca1b269c3d09c0de1c2904b68eced1ef588c63f8a705abec5"
+    },
+    {
+      "file": "src/wasm.rs",
+      "sha256": "9b84cd5da347ed57d8b11715e10439cf0708585e23dcee42a63edabb3b8a7eb8"
+    }
+  ],
+  "match_binary": "2d9f950847a57c695da38189e1047c2a1eb31747d23d5658aa5de527cc7e2bbb",
+  "default_threads": 2,
+  "default_hash_mb": 16,
+  "default_trial": "baseline",
+  "release_changes": "Set native UCI defaults to the two workers and 16 MB used in the strength match.",
+  "verification": {
+    "same_fixed_depth_moves_scores_and_nodes": 28,
+    "same_seeded_opening": true
+  }
+}

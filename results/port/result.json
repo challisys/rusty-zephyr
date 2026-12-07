@@ -1,0 +1,17 @@
+{
+  "test": "port",
+  "wins": 48,
+  "draws": 2,
+  "losses": 0,
+  "points": 49.0,
+  "games": 50,
+  "pair_wins": 25,
+  "pair_draws": 0,
+  "pair_losses": 0,
+  "paired_p": 5.960464477539063e-08,
+  "mean_completed_depth": {
+    "Rust-port": 8.299637352674525,
+    "TS-Zephyr": 5.255845942228335
+  },
+  "time_losses": {}
+}

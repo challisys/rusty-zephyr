@@ -1,0 +1,20 @@
+{
+  "test": "book",
+  "wins": 81,
+  "draws": 47,
+  "losses": 72,
+  "points": 104.5,
+  "games": 200,
+  "pair_wins": 40,
+  "pair_draws": 25,
+  "pair_losses": 35,
+  "paired_p": 0.5555258218639603,
+  "mean_completed_depth": {
+    "Rust-original": 8.926563737133808,
+    "Rust-book": 8.957762405214847
+  },
+  "time_losses": {
+    "Rust-original": 1,
+    "Rust-book": 1
+  }
+}

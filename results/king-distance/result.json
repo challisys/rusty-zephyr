@@ -1,0 +1,19 @@
+{
+  "test": "king-distance",
+  "wins": 72,
+  "draws": 49,
+  "losses": 79,
+  "points": 96.5,
+  "games": 200,
+  "pair_wins": 31,
+  "pair_draws": 33,
+  "pair_losses": 36,
+  "paired_p": 0.6266895713773809,
+  "mean_completed_depth": {
+    "Rust-original": 8.8243558014267,
+    "Rust-king-distance": 8.83269020749909
+  },
+  "time_losses": {
+    "Rust-king-distance": 1
+  }
+}

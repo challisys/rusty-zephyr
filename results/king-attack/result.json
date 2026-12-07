@@ -1,0 +1,20 @@
+{
+  "test": "king-attack",
+  "wins": 67,
+  "draws": 54,
+  "losses": 79,
+  "points": 94.0,
+  "games": 200,
+  "pair_wins": 27,
+  "pair_draws": 40,
+  "pair_losses": 33,
+  "paired_p": 0.36079002017963846,
+  "mean_completed_depth": {
+    "Rust-king-attack": 8.84928830588892,
+    "Rust-original": 8.865541530092754
+  },
+  "time_losses": {
+    "Rust-king-attack": 2,
+    "Rust-original": 3
+  }
+}

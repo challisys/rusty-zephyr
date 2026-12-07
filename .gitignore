@@ -1,0 +1,6 @@
+/target/
+/results/*/pairs/
+/results/*/seeded-ts/
+/results/*/*.exe
+__pycache__/
+

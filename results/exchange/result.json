@@ -1,0 +1,19 @@
+{
+  "test": "exchange",
+  "wins": 67,
+  "draws": 48,
+  "losses": 85,
+  "points": 91.0,
+  "games": 200,
+  "pair_wins": 27,
+  "pair_draws": 37,
+  "pair_losses": 36,
+  "paired_p": 0.16550648235637902,
+  "mean_completed_depth": {
+    "Rust-exchange": 8.839524927496202,
+    "Rust-original": 8.951970188392796
+  },
+  "time_losses": {
+    "Rust-original": 3
+  }
+}

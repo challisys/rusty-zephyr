@@ -1,0 +1,19 @@
+{
+  "test": "single",
+  "wins": 29,
+  "draws": 30,
+  "losses": 41,
+  "points": 44.0,
+  "games": 100,
+  "pair_wins": 11,
+  "pair_draws": 19,
+  "pair_losses": 20,
+  "paired_p": 0.1699860468506813,
+  "mean_completed_depth": {
+    "Rust-single": 8.604326587578507,
+    "Rust-original": 8.789341517857142
+  },
+  "time_losses": {
+    "Rust-original": 2
+  }
+}
